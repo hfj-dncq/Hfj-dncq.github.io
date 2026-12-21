@@ -1,0 +1,53 @@
+THUISDROP - bestanden delen zonder server
+==========================================
+
+WAT ZIT ERIN
+  index.html             de app (alles zit erin, ook de QR- en geluidsbibliotheken)
+  sw.js                  zorgt dat de app zonder internet opent
+  manifest.webmanifest   maakt hem installeerbaar als app
+  *.png                  app-iconen
+
+EENMALIG ONLINE ZETTEN (https is nodig)
+  Zet deze map op een https-adres, bijvoorbeeld via GitHub Pages of Netlify.
+  Alleen via https mag de app de microfoon en camera gebruiken.
+  De bestanden die jullie later delen gaan nooit via dat adres.
+
+INSTALLEREN (op elk apparaat, met internet)
+  1. Open het adres in de browser. Laat de pagina even laden.
+  2. Android: tik op 'Installeren als app'.
+     iPhone/iPad: tik op Deel en kies 'Zet op beginscherm'.
+  Daarna werkt Thuisdrop ook zonder internet.
+  Tip: open het adres ook een keer gewoon in de browser, zodat een link
+  uit de camera-app straks offline opent.
+
+GEBRUIK
+  Beide apparaten op hetzelfde netwerk. Geen wifi? Zet de hotspot van een
+  van de telefoons aan; internet is niet nodig.
+  Kies op beide apparaten dezelfde manier onder 'Koppelen met'.
+
+  QR-CODE (handig met telefoons)
+  1. A tikt op 'Verbinding starten' en laat B de QR-code scannen
+     (met 'Code van de ander scannen' in de app, of met de camera-app).
+  2. B krijgt een antwoordcode. A tikt op 'Antwoord scannen' en scant die
+     (of scant met de camera-app; het antwoord komt dan vanzelf binnen).
+  Scannen lukt niet? Kies bij beide 'Antwoord via geluid': A tikt op
+  'Luisteren naar het antwoord', B op 'Antwoord via geluid versturen'.
+
+  GELUID (handig tussen laptops, geen camera nodig)
+  1. B klikt op 'Luisteren naar de ander'.
+  2. A klikt op 'Verbinding starten'. A speelt zijn code af (ca. 3 s),
+     B antwoordt vanzelf in de stilte daarna. A herhaalt tot het lukt.
+  Volume aan en de apparaten bij elkaar. Samen ongeveer 6 tot 8 seconden.
+
+  Daarna: kies bestanden of stuur een tekst.
+
+LUKT HET GELUID NIET?
+  Open 'Lukt het geluid niet?' en scan de code van de ander, of plak hem.
+
+OP EEN LAPTOP
+  index.html los openen (dubbelklikken) werkt ook, inclusief geluid en camera.
+  Laptops zonder gedeeld netwerk kun je ook met een netwerkkabel verbinden.
+
+VEILIGHEID
+  Alles gaat versleuteld (DTLS) rechtstreeks tussen de apparaten. De QR-code
+  bevat de vingerafdruk van de sleutel, zodat niemand zich ertussen kan zetten.
