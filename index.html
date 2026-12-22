@@ -145,6 +145,8 @@
   #msgForm input { flex: 1; min-width: 0; }
   #msgForm button { flex: none; }
 
+  .list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .list-head h3 { margin: 0; flex: 1; }
   #transfers { list-style: none; padding: 0; margin: 0; }
   #transfers li { padding: 12px 0; border-top: 1px solid var(--line); }
   #transfers li:first-child { border-top: 0; padding-top: 0; }
@@ -357,7 +359,11 @@
       </form>
     </div>
     <div class="card">
-      <h3>Overdrachten</h3>
+      <div class="list-head">
+        <h3>Overdrachten</h3>
+        <button id="btnShareAll" class="small" hidden>Alles delen…</button>
+        <button id="btnSaveAll" class="small primary" hidden>Alles opslaan</button>
+      </div>
       <p id="emptyList" class="empty">Nog niets verstuurd of ontvangen.</p>
       <ul id="transfers"></ul>
     </div>
@@ -1032,10 +1038,12 @@ else if (typeof exports === 'object')
     if (typeof e.data === 'string') {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'file') {
-        rx = { ...m, chunks: [], got: 0, item: addItem('in', String(m.name || 'bestand'), +m.size || 0) };
+        rx = { ...m, chunks: [], got: 0, crc: 0, item: addItem('in', String(m.name || 'bestand'), +m.size || 0) };
       } else if (m.t === 'end' && rx && rx.id === m.id) {
         const blob = new Blob(rx.chunks, { type: rx.mime || 'application/octet-stream' });
         rx.item.received(blob, String(rx.name || 'bestand'));
+        inbox.push({ name: String(rx.name || 'bestand'), blob, crc: rx.crc, size: blob.size });
+        updateSaveAll();
         dc.send(JSON.stringify({ t: 'ack', id: m.id }));
         rx = null;
       } else if (m.t === 'ack') {
@@ -1045,10 +1053,97 @@ else if (typeof exports === 'object')
       }
     } else if (rx) {
       rx.chunks.push(e.data);
+      rx.crc = crc32(new Uint8Array(e.data), rx.crc); // voor ‘Alles opslaan’ als zip
       rx.got += e.data.byteLength;
       rx.item.progress(rx.got);
     }
   }
+
+  /* ---------- Alles opslaan: zip zonder compressie, in de browser gemaakt ---------- */
+  const inbox = [];
+  const CRC_T = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(buf, crc) {
+    let c = ~crc >>> 0;
+    for (let i = 0; i < buf.length; i++) c = CRC_T[(c ^ buf[i]) & 255] ^ (c >>> 8);
+    return ~c >>> 0;
+  }
+  function uniqueName(name, used) {
+    let n = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+/, '') || 'bestand';
+    if (used.has(n.toLowerCase())) {
+      const dot = n.lastIndexOf('.'), base = dot > 0 ? n.slice(0, dot) : n, ext = dot > 0 ? n.slice(dot) : '';
+      let i = 2; while (used.has((base + ' (' + i + ')' + ext).toLowerCase())) i++;
+      n = base + ' (' + i + ')' + ext;
+    }
+    used.add(n.toLowerCase());
+    return n;
+  }
+  function zipBlob(items) {
+    const enc = new TextEncoder(), parts = [], cd = [], used = new Set();
+    const d = new Date();
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    let off = 0;
+    for (const it of items) {
+      const nb = enc.encode(uniqueName(it.name, used));
+      const h = new DataView(new ArrayBuffer(30 + nb.length));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); // UTF-8-namen
+      h.setUint16(8, 0, true); h.setUint16(10, time, true); h.setUint16(12, date, true);
+      h.setUint32(14, it.crc, true); h.setUint32(18, it.size, true); h.setUint32(22, it.size, true);
+      h.setUint16(26, nb.length, true); h.setUint16(28, 0, true);
+      new Uint8Array(h.buffer).set(nb, 30);
+      const c = new DataView(new ArrayBuffer(46 + nb.length));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+      c.setUint16(10, 0, true); c.setUint16(12, time, true); c.setUint16(14, date, true);
+      c.setUint32(16, it.crc, true); c.setUint32(20, it.size, true); c.setUint32(24, it.size, true);
+      c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+      new Uint8Array(c.buffer).set(nb, 46);
+      parts.push(h.buffer, it.blob); cd.push(c.buffer);
+      off += h.byteLength + it.size;
+    }
+    const cdSize = cd.reduce((n, b) => n + b.byteLength, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, items.length, true); e.setUint16(10, items.length, true);
+    e.setUint32(12, cdSize, true); e.setUint32(16, off, true);
+    return new Blob([...parts, ...cd, e.buffer], { type: 'application/zip' });
+  }
+  function download(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  function saveAll() {
+    const items = inbox.slice();
+    if (!items.length) return;
+    if (items.length === 1) return download(items[0].blob, items[0].name);
+    const total = items.reduce((n, it) => n + it.size + 200, 0);
+    if (total < 0xFFFFFFFF && items.length < 65535) {
+      const d = new Date(), p = (x) => String(x).padStart(2, '0');
+      download(zipBlob(items), `Thuisdrop ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.zip`);
+      toast(items.length + ' bestanden opgeslagen als zip');
+    } else { // te groot voor een gewone zip: één voor één
+      toast('Te groot voor één zip: de bestanden worden los opgeslagen.');
+      items.forEach((it, i) => setTimeout(() => download(it.blob, it.name), i * 400));
+    }
+  }
+  function shareFiles() {
+    try {
+      const files = inbox.map((it) => new File([it.blob], it.name, { type: it.blob.type }));
+      return navigator.canShare && navigator.canShare({ files }) ? files : null;
+    } catch { return null; }
+  }
+  function updateSaveAll() {
+    const n = inbox.length;
+    $('#btnSaveAll').hidden = n < 2;
+    $('#btnSaveAll').textContent = 'Alles opslaan (' + n + ')';
+    $('#btnShareAll').hidden = n < 2 || !shareFiles();
+  }
+  $('#btnSaveAll').onclick = saveAll;
+  $('#btnShareAll').onclick = () => { const files = shareFiles(); if (files) navigator.share({ files }).catch(() => {}); };
 
   /* ---------- Lijst met overdrachten ---------- */
   function addRow(dir) {
@@ -1085,7 +1180,7 @@ else if (typeof exports === 'object')
         meta.textContent = fmtSize(size) + ' · ontvangen';
         const url = URL.createObjectURL(blob);
         if (/^image\/(png|jpe?g|gif|webp|bmp|avif)$/.test(blob.type)) {
-          const img = document.createElement('img'); img.className = 't-preview'; img.src = url; img.alt = fname; li.append(img);
+          const img = document.createElement('img'); img.className = 't-preview'; img.onerror = () => img.remove(); img.src = url; img.alt = fname; li.append(img);
         }
         const act = document.createElement('div'); act.className = 't-actions';
         const a = document.createElement('a'); a.className = 'btn small primary'; a.href = url; a.download = fname; a.textContent = 'Opslaan';
